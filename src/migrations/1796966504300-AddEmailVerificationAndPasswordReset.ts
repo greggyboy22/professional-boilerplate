@@ -1,5 +1,6 @@
 
-import { MigrationInterface, QueryRunner, TableColumn } from "typeorm";
+import { TableColumn } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 export class AddEmailVerificationAndPasswordReset1796966504300
     implements MigrationInterface {

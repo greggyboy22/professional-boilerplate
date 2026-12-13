@@ -1,3 +1,4 @@
+
 import helmet from 'helmet';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
@@ -17,7 +18,7 @@ export const corsMiddleware = cors({
 
 export const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 100,
+    max: config.isProd ? 100 : 500,
     standardHeaders: true,
     legacyHeaders: false,
     message: {

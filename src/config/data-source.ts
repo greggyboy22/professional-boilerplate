@@ -6,6 +6,8 @@ import { User } from "../entities/User";
 
 dotenv.config();
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const AppDataSource = new DataSource({
     type: "mysql",
     host: process.env.DB_HOST || "localhost",
@@ -15,9 +17,18 @@ export const AppDataSource = new DataSource({
     database: process.env.DB_DATABASE || "boilerplate_db",
 
     synchronize: false,
-    logging: false,
+    logging: !isProduction,
 
     entities: [User],
     migrations: ["src/migrations/*{.ts,.js}"],
     subscribers: [],
+
+    extra: {
+        connectionLimit: 10,
+        ...(isProduction && {
+            ssl: {
+                rejectUnauthorized: true,
+            },
+        }),
+    },
 });
