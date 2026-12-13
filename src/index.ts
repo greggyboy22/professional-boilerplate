@@ -1,89 +1,53 @@
-import 'reflect-metadata';
 
-import express from 'express';
-import { config } from './config/env';
-import { AppDataSource } from './config/data-source';
-import { logger } from './utils/logger';
+import express, { Request, Response } from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import { AppDataSource } from "./config/data-source";
+import { userRoutes } from "./routes/userRoutes";
+import { authRoutes } from "./routes/authRoutes";
+import { errorHandler } from "./middleware/errorHandler";
 
-import {
-    helmetMiddleware,
-    corsMiddleware,
-    apiLimiter,
-} from './middleware/security';
+dotenv.config();
 
-import { requestLoggingMiddleware } from './middleware/requestLogger';
-import { errorHandler, notFoundHandler } from './middleware/errorHandler';
-import { userRoutes } from './routes/userRoutes';
-import { healthRoutes } from './routes/healthRoutes';
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
 
-export const app = express();
+// CORS configuration
+app.use(cors({
+  origin: "http://localhost:4200",
+  credentials: true,
+}));
 
-app.set('trust proxy', 1);
+app.use(express.json());
 
-app.use(helmetMiddleware);
-app.use(corsMiddleware);
+app.get("/health", (_req: Request, res: Response) => {
+  res.status(200).json({ success: true, message: "Server is healthy" });
+});
 
-app.use(express.json({ limit: '10kb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
 
-app.use('/api/', apiLimiter);
-app.use(requestLoggingMiddleware);
+// 404 handler
+app.use((_req: Request, res: Response) => {
+  res.status(404).json({ success: false, message: "Route not found" });
+});
 
-app.use('/health', healthRoutes);
-app.use('/api/users', userRoutes);
-
-app.use(notFoundHandler);
+// Global error handler
 app.use(errorHandler);
 
-export const startServer = async (): Promise<void> => {
-    try {
-        await AppDataSource.initialize();
-        logger.info('Database connected successfully');
+async function startServer() {
+  try {
+    console.log("Initializing database connection...");
+    await AppDataSource.initialize();
+    console.log("Database connected successfully");
 
-        if (config.isProd) {
-            await AppDataSource.runMigrations();
-            logger.info('Migrations executed');
-        }
-
-        const server = app.listen(config.port, () => {
-            logger.info(`Server running on port ${config.port}`);
-            logger.info(`Environment: ${config.env}`);
-            logger.info(`Healthcheck: http://localhost:${config.port}/health`);
-        });
-
-        const gracefulShutdown = async (signal: string): Promise<void> => {
-            logger.info(`${signal} received. Starting graceful shutdown...`);
-
-            const forceExitTimer = setTimeout(() => {
-                logger.error('Forced shutdown due to timeout');
-                process.exit(1);
-            }, 10000);
-            forceExitTimer.unref();
-
-            server.close(async () => {
-                logger.info('HTTP server closed');
-
-                try {
-                    if (AppDataSource.isInitialized) {
-                        await AppDataSource.destroy();
-                        logger.info('Database connection closed');
-                    }
-                    clearTimeout(forceExitTimer);
-                    logger.info('Graceful shutdown complete');
-                    process.exit(0);
-                } catch (shutdownError) {
-                    logger.error('Error during shutdown:', shutdownError);
-                    process.exit(1);
-                }
-            });
-        };
-
-        process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-        process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-    } catch (error) {
-        logger.error('Failed to start server:', error);
-        process.exit(1);
-    }
-};
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Failed to start server:", error);
+    process.exit(1);
+  }
+}
 
 startServer();

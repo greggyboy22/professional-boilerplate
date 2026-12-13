@@ -1,88 +1,55 @@
+import { NextFunction, Request, Response } from 'express';
+import { createLogger } from '../utils/logger';
 
-import {
-    Request,
-    Response,
-    NextFunction
-} from 'express';
+const logger = createLogger('ErrorHandler');
 
-import {
-    AppError,
-    ValidationError
-} from '../utils/errors';
+export function errorHandler(
+  err: any,
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if (res.headersSent) {
+    return next(err);
+  }
 
-import { logger } from '../utils/logger';
+  const statusCode =
+    Number(err?.statusCode || err?.status) ||
+    (err?.name === 'ValidationError' ? 400 : 500);
 
-export const errorHandler = (
-    err: Error,
-    req: Request,
-    res: Response,
-    _next: NextFunction
-) => {
-    let statusCode = 500;
-    let errorCode = 'INTERNAL_ERROR';
-    let message = 'An unexpected error occurred';
-    let isOperational = false;
-    let details: any = undefined;
+  const isValidation = statusCode === 400 || err?.name === 'ValidationError';
+  const message =
+    err?.message ||
+    (isValidation ? 'Please provide a valid email address' : 'Internal server error');
 
-    if (err instanceof AppError) {
-        statusCode = err.statusCode;
-        errorCode = err.errorCode;
-        message = err.message;
-        isOperational = err.isOperational;
-
-        if (err instanceof ValidationError) {
-            details = err.details;
-        }
-    }
-    else if (err.name === 'QueryFailedError') {
-        statusCode = 400;
-        errorCode = 'DATABASE_ERROR';
-        message = 'Database operation failed';
-
-        logger.error('Database error:', err);
-    }
-    else if (err instanceof SyntaxError && 'body' in err) {
-        statusCode = 400;
-        errorCode = 'INVALID_JSON';
-        message = 'Invalid JSON in request body';
-    }
-
-    if (isOperational) {
-        logger.warn(`Operational error: ${message}`, {
-            errorCode,
-            path: req.path,
-            method: req.method,
-        });
-    } else if (err.name !== 'QueryFailedError') {
-        logger.error('Unexpected error:', {
-            error: err,
-            path: req.path,
-            method: req.method,
-        });
-    }
-
-    res.status(statusCode).json({
-        success: false,
-        error: {
-            code: errorCode,
-            message,
-            ...(details && { details }),
-            ...(process.env.NODE_ENV === 'development' && {
-                stack: err.stack
-            }),
-        },
+  if (statusCode >= 500) {
+    logger.error('Unhandled server error', {
+      path: req.originalUrl,
+      method: req.method,
+      statusCode,
+      error: err,
     });
-};
-
-export const notFoundHandler = (
-    req: Request,
-    res: Response
-) => {
-    res.status(404).json({
-        success: false,
-        error: {
-            code: 'ROUTE_NOT_FOUND',
-            message: `Route ${req.method} ${req.originalUrl} not found`,
-        },
+  } else {
+    logger.warn('Handled client error', {
+      path: req.originalUrl,
+      method: req.method,
+      statusCode,
+      message,
     });
-};
+  }
+
+  const responsePayload: Record<string, any> = {
+    success: false,
+    message,
+  };
+
+  if (err?.code || isValidation) {
+    responsePayload.error = {
+      code: err?.code || 'VALIDATION_ERROR',
+      message,
+      ...(err?.details ? { details: err.details } : {}),
+    };
+  }
+
+  return res.status(statusCode).json(responsePayload);
+}
